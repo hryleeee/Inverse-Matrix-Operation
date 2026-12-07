@@ -133,7 +133,7 @@ function startApp() {
     function cells() { return Array.prototype.slice.call(document.querySelectorAll('#matrix-input .cell')); }
     function cellAt(r, c) { return document.querySelector('#matrix-input .cell[data-r="' + r + '"][data-c="' + c + '"]'); }
     function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
-    var RESULT_SECTIONS = ['result', 'verification', 'steps'];
+    var RESULT_SECTIONS = ['result', 'verification', 'steps', 'walkthrough'];
     var AINV = '<var>A</var><sup>−1</sup>';
 
     /* ----- Random range ----- */
@@ -471,10 +471,16 @@ function startApp() {
         document.querySelectorAll('#steps-body details.step').forEach(function (el) { el.open = open; });
     }
 
+    /* Step 6: the entry-by-entry walkthrough (static/walkthrough.js). */
+    function renderWalkthrough() {
+        if (window.Walkthrough) window.Walkthrough.render(state.result.walkthrough, $('walkthrough-body'));
+    }
+
     function renderResult() {
         renderResults();
         renderVerification();
         renderSteps();
+        renderWalkthrough();
         state.stale = false;
         $('stale-note').hidden = true;
         RESULT_SECTIONS.forEach(function (id) {
@@ -586,7 +592,7 @@ function startApp() {
         clearAlert();
         $('example-select').value = '';
         RESULT_SECTIONS.forEach(function (id) { $(id).hidden = true; $(id).classList.remove('stale', 'is-entering'); });
-        ['result-body', 'verify-body', 'steps-body'].forEach(function (id) { $(id).innerHTML = ''; });
+        ['result-body', 'verify-body', 'steps-body', 'walkthrough-body'].forEach(function (id) { $(id).innerHTML = ''; });
         setNavAvailability(false);
         state.renderedSize = 0;
         setValues(emptyMatrix(3), 3);
@@ -635,7 +641,7 @@ function startApp() {
     function updateStages() {
         var ready = matrixIssues(state.values, LIMITS).length === 0;
         var fresh = !!state.result && !state.stale;
-        var done = { enter: ready, calculate: fresh, result: fresh, verify: fresh, steps: fresh };
+        var done = { enter: ready, calculate: fresh, result: fresh, verify: fresh, steps: fresh, explain: fresh };
         document.querySelectorAll('.stage').forEach(function (a) {
             a.classList.toggle('is-done', !!done[a.getAttribute('data-stage')]);
         });
@@ -651,7 +657,7 @@ function startApp() {
             });
         });
         if (!('IntersectionObserver' in window)) return;
-        var map = { workspace: 'enter', result: 'result', verification: 'verify', steps: 'steps' };
+        var map = { workspace: 'enter', result: 'result', verification: 'verify', steps: 'steps', walkthrough: 'explain' };
         var observer = new IntersectionObserver(function (entries) {
             entries.forEach(function (entry) {
                 if (!entry.isIntersecting) return;
@@ -663,7 +669,7 @@ function startApp() {
                 });
             });
         }, { rootMargin: '-45% 0px -50% 0px' });
-        ['workspace', 'calculate', 'result', 'verification', 'steps'].forEach(function (id) { observer.observe($(id)); });
+        ['workspace', 'calculate', 'result', 'verification', 'steps', 'walkthrough'].forEach(function (id) { observer.observe($(id)); });
     }
 
     /* ----- Wiring ----- */
@@ -680,6 +686,11 @@ function startApp() {
         $('theme-toggle').onclick = toggleTheme;
         $('expand-all-btn').onclick = function () { setAllSteps(true); };
         $('collapse-all-btn').onclick = function () { setAllSteps(false); };
+        if (window.Walkthrough) {
+            window.Walkthrough.setup($('walkthrough-body'));
+            $('wt-expand-btn').onclick = function () { window.Walkthrough.setAll($('walkthrough-body'), true); };
+            $('wt-collapse-btn').onclick = function () { window.Walkthrough.setAll($('walkthrough-body'), false); };
+        }
         ['rand-min', 'rand-max'].forEach(function (id) { $(id).addEventListener('input', readRange); });
 
         var input = $('matrix-input');

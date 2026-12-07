@@ -21,6 +21,8 @@ from html import escape
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
+from walkthrough import build_walkthrough
+
 app = Flask(__name__)
 # A 10x10 matrix of 32-character strings is about 4 KB of JSON; 64 KB leaves
 # plenty of headroom while rejecting absurd payloads before they are parsed.
@@ -231,30 +233,42 @@ def invert_with_elementary_matrices(a):
             'explanation': row_operation_explanation(op, target, source, multiplier, column),
             'e': e, 'before': before, 'after': left, 'product': product,
             'affected': (target, source) if op == 'swap' else (target,),
+            # Raw parameters (0-based rows/column), for the detailed walkthrough.
+            'target': target, 'source': source, 'multiplier': multiplier, 'column': column,
         })
 
+    # One record per pivot column: what was searched, what was chosen and why.
+    pivots = []
     for pivot_col in range(n):
         # Exact arithmetic: any nonzero entry is a valid pivot.
         pivot_row = next((r for r in range(pivot_col, n) if left[r][pivot_col] != 0), None)
+        pivot_info = {'column': pivot_col, 'row': pivot_row, 'first_step': len(steps) + 1,
+                      'candidates': [(r, left[r][pivot_col]) for r in range(pivot_col, n)]}
+        pivots.append(pivot_info)
         if pivot_row is None:
             return {'invertible': False, 'inverse': None, 'determinant': Fraction(0),
-                    'steps': steps, 'reduced': left, 'failure_column': pivot_col + 1}
+                    'steps': steps, 'reduced': left, 'failure_column': pivot_col + 1,
+                    'pivots': pivots}
         if pivot_row != pivot_col:
             record('swap', pivot_col, source=pivot_row, column=pivot_col)
             determinant = -determinant
         pivot = left[pivot_col][pivot_col]
+        pivot_info['value'] = pivot
         determinant *= pivot
         if pivot != 1:
             record('scale', pivot_col, multiplier=1 / pivot, column=pivot_col)
+        pivot_info['others'] = [(r, left[r][pivot_col]) for r in range(n) if r != pivot_col]
         for row in range(n):
             if row != pivot_col and left[row][pivot_col] != 0:
                 record('add', row, source=pivot_col, multiplier=-left[row][pivot_col], column=pivot_col)
+        pivot_info['last_step'] = len(steps)
 
     verify(left == identity(n), 'Final reduction is not the identity matrix')
     verify(matmul(product, a) == identity(n), 'Left inverse check A^-1 A = I failed')
     verify(matmul(a, product) == identity(n), 'Right inverse check A A^-1 = I failed')
     return {'invertible': True, 'inverse': product, 'determinant': determinant,
-            'steps': steps, 'reduced': left, 'failure_column': None}
+            'steps': steps, 'reduced': left, 'failure_column': None,
+            'pivots': pivots}
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +424,8 @@ def calculate():
             'step_count': len(run['steps']),
             'failure_column': run['failure_column'],
             'solution_html': solution_to_html(a, run),
+            # Entry-by-entry explanation, built from the same run (see walkthrough.py).
+            'walkthrough': build_walkthrough(a, run),
         })
     except InputError as error:
         return jsonify({'success': False, 'error': error.to_dict()}), 400
