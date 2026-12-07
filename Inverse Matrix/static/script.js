@@ -107,6 +107,62 @@ function resized(values, n) {
 /* Typographic minus sign for display (U+2212). */
 function formatMinus(text) { return String(text).replace(/-/g, '−'); }
 
+/* ---------- Verification work (pure) ----------
+ * Renders the server's row-by-column record of a product (multiplication_work
+ * in app.py). Nothing is computed here: every number comes from the record. */
+
+function escapeHtml(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function workMatrixHTML(rows, extraClass) {
+    return '<div class="mx ' + (extraClass || '') + '"><table>' + rows.map(function (row) {
+        return '<tr>' + row.map(function (v) { return '<td>' + escapeHtml(formatMinus(v)) + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</table></div>';
+}
+
+/* spec: {title, lhs, leftLabel, rightLabel, left, right, product, work, ok, open}
+ * lhs and the labels are trusted markup; matrix values and work are escaped. */
+function productWorkHTML(spec) {
+    var n = spec.product.length, total = n * n;
+    var bad = spec.work.filter(function (w) { return !w.ok; });
+    var html = '<details class="entry-details verify-work"' + (spec.open ? ' open' : '') + '><summary>' + spec.title +
+        ': how every entry of ' + spec.lhs + ' is calculated (' + total + (total === 1 ? ' entry' : ' entries') + ')</summary><div class="details-body">';
+    html += '<div class="verify-eq"><span class="eq-lhs">' + spec.lhs + ' =</span>' + workMatrixHTML(spec.left) +
+        '<span class="eq-op">×</span>' + workMatrixHTML(spec.right) + '</div>';
+    html += '<p class="sol-note">Entry (<var>i</var>, <var>j</var>) of the product is row <var>i</var> of ' + spec.leftLabel +
+        ' times column <var>j</var> of ' + spec.rightLabel + ': multiply the matching numbers, then add the results.</p>';
+    for (var i = 1; i <= n; i++) {
+        html += '<p class="calc-title vw-row-title">Row ' + i + '</p><ul class="calc-lines">';
+        spec.work.filter(function (w) { return w.row === i; }).forEach(function (w) {
+            var chain = [w.terms, w.products, w.value].map(formatMinus);
+            chain = chain.filter(function (x, k) { return k === 0 || x !== chain[k - 1]; });
+            var last = chain.length - 1;
+            html += '<li' + (w.ok ? '' : ' class="vw-bad"') + '><span class="calc-label">Entry (' + w.row + ', ' + w.col + '):</span> ' +
+                chain.map(function (x, k) {
+                    return k === last ? '<b class="calc-result">' + escapeHtml(x) + '</b>' : '<span class="calc-expr">' + escapeHtml(x) + '</span>';
+                }).join(' = ') +
+                (w.ok ? ' <span class="vw-ok">✓ ' + (w.row === w.col ? 'diagonal, must be 1' : 'off the diagonal, must be 0') + '</span>'
+                      : ' <span class="vw-miss">✕ I has ' + escapeHtml(formatMinus(w.expected)) + ' here</span>') + '</li>';
+        });
+        html += '</ul>';
+    }
+    html += '<div class="verify-eq vw-result"><span class="eq-lhs">' + spec.lhs + ' =</span>' +
+        workMatrixHTML(spec.product, spec.ok ? 'identity-mx' : '') + '<span class="eq-op">' + (spec.ok ? '=' : '≠') + '</span><span class="eq-lhs"><var>I</var></span></div>';
+    if (spec.ok && !bad.length) {
+        html += '<p class="sol-note">' + (n === 1 ? 'The only entry is 1' :
+            'All ' + n + ' diagonal entries are 1 and all ' + (total - n) + ' entries off the diagonal are 0') +
+            ', so ' + spec.lhs + ' is exactly the identity matrix <var>I</var>.</p>';
+    } else {
+        html += '<p class="sol-note vw-miss">' + bad.length + (bad.length === 1 ? ' entry does' : ' entries do') + ' not match <var>I</var>: ' +
+            bad.map(function (w) {
+                return '(' + w.row + ', ' + w.col + ') is ' + escapeHtml(formatMinus(w.value)) + ' but should be ' + escapeHtml(formatMinus(w.expected));
+            }).join('; ') + '. So ' + spec.lhs + ' is not <var>I</var>.</p>';
+    }
+    return html + '</div></details>';
+}
+
 /* ---------- Browser UI ---------- */
 
 function startApp() {
@@ -437,14 +493,22 @@ function startApp() {
                 '<p class="verdict-title">' + (ok ? 'Check passed: the answer is correct' : 'Check failed') + '</p>' +
                 '<p class="verdict-text">An inverse must give the identity matrix <var>I</var> (1s on the diagonal, 0s elsewhere) when multiplied with <var>A</var> in either order. ' +
                 (ok ? 'Both products below are exactly <var>I</var>.' : 'At least one product is not <var>I</var>.') + '</p></div></div>';
-            [{ lhs: '<var>A</var> × ' + AINV, product: v.right, ok: v.right_ok },
-             { lhs: AINV + ' × <var>A</var>', product: v.left, ok: v.left_ok }].forEach(function (row) {
+            [{ title: 'Verification 1', lhs: '<var>A</var> × ' + AINV, product: v.right, ok: v.right_ok, work: v.right_work,
+               leftLabel: '<var>A</var>', rightLabel: AINV, left: d.matrix, right: d.inverse },
+             { title: 'Verification 2', lhs: AINV + ' × <var>A</var>', product: v.left, ok: v.left_ok, work: v.left_work,
+               leftLabel: AINV, rightLabel: '<var>A</var>', left: d.inverse, right: d.matrix }].forEach(function (row) {
                 html += '<div class="verify-row"><div class="verify-eq"><span class="eq-lhs">' + row.lhs + ' =</span>' +
                     matrixHTML(row.product, row.ok ? 'identity-mx' : '') +
                     (d.size <= 4 ? '<span class="eq-op">' + (row.ok ? '=' : '≠') + '</span>' + matrixHTML(I) + '<span class="eq-lhs"><var>I</var></span>' : '') +
                     '</div><p class="verdict ' + (row.ok ? 'ok' : 'fail') + '"><strong>' + (row.ok ? 'Matches I' : 'Does not match I') + '</strong>' +
-                    '<span>' + (row.ok ? 'all ' + d.size * d.size + ' numbers agree' : 'some numbers differ') + '</span></p></div>';
+                    '<span>' + (row.ok ? 'all ' + d.size * d.size + ' numbers agree' : 'some numbers differ') + '</span></p>' +
+                    (row.work ? productWorkHTML({ title: row.title, lhs: row.lhs, leftLabel: row.leftLabel, rightLabel: row.rightLabel,
+                        left: row.left, right: row.right, product: row.product, work: row.work, ok: row.ok, open: d.size <= 3 }) : '') +
+                    '</div>';
             });
+            html += '<p class="verify-conclusion ' + (ok ? 'ok' : 'fail') + '">' + (ok
+                ? 'Since both <var>A</var>' + AINV + ' = <var>I</var> and ' + AINV + '<var>A</var> = <var>I</var>, the computed inverse is verified.'
+                : 'At least one product is not <var>I</var>, so this result is not verified.') + '</p>';
             html += '<p class="verify-foot">The products are recomputed from the exact fractions and compared exactly. Nothing is rounded.</p>';
         } else {
             html = '<div class="verdict-banner fail" role="status"><span class="verdict-icon" aria-hidden="true">✕</span><div>' +
@@ -755,5 +819,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = { validateValue: validateValue, matrixIssues: matrixIssues, parsePasted: parsePasted,
                        pastePlacement: pastePlacement, parseWhole: parseWhole, resized: resized,
-                       emptyMatrix: emptyMatrix, EXAMPLES: EXAMPLES };
+                       emptyMatrix: emptyMatrix, EXAMPLES: EXAMPLES, productWorkHTML: productWorkHTML };
 }

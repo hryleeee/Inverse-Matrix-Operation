@@ -956,3 +956,37 @@ details.step[open] .step-body { animation: reveal 0.28s var(--ease) both; }
 .calc-lines { list-style: none; display: grid; gap: 5px; margin-top: 4px; }
 .calc-lines li { font-size: 0.84rem; color: var(--ink-2); }
 .calc .sol-note { margin-top: 6px; }
+
+/* Step 5: every elementary matrix E1 … En, listed in the order applied. */
+.elem-all { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.elem-all > .sol-note { max-width: 75ch; }
+.elem-list {
+    list-style: none;
+    display: grid;
+    gap: 0;
+    margin-top: 12px;
+}
+.elem-item { display: flex; flex-direction: column; gap: 8px; max-width: 100%; overflow-x: auto; padding: 14px 0; }
+.elem-item + .elem-item { border-top: 1px dashed var(--rule); }
+.elem-op { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.elem-op .op-kind { font-size: 0.84rem; color: var(--graphite); }
+.elem-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 28px; }
+.elem-work { flex: 1 1 320px; min-width: 0; }
+.elem-work .calc { margin-top: 0; }
+.elem-work .entry-details { margin-top: 10px; }
+.elem-all .matrix-bracket::before, .elem-all .matrix-bracket::after { border-color: var(--graphite); border-width: 1px; }
+.elem-all .matrix-table td { font-size: 0.82rem; padding: 2px 8px; color: var(--ink-2); }
+.elem-all td[data-hl] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--ink); }
+
+/* Step 4: row-by-column work behind each verification product. */
+.verify-work { grid-column: 1 / -1; width: 100%; margin-top: 0; }
+.verify-work .details-body { display: grid; gap: 6px; }
+.verify-work .verify-eq .eq-lhs { font-size: 1rem; }
+.vw-row-title { margin-top: 8px; }
+.vw-result { margin-top: 10px; }
+.vw-ok { font-size: 0.78rem; color: var(--ok); white-space: nowrap; }
+.vw-miss, .vw-bad .calc-result { color: var(--error) !important; }
+.vw-bad { background: var(--error-wash); padding: 2px 6px; }
+.verify-conclusion { margin-top: 14px; font-weight: 600; font-size: 0.92rem; }
+.verify-conclusion.ok { color: var(--ok); }
+.verify-conclusion.fail { color: var(--error); }

@@ -369,6 +369,42 @@ def product_calculations(step):
             f'<ul class="calc-lines">{"".join(lines)}</ul>{note}</div>')
 
 
+def elementary_matrices_html(run):
+    """'Accumulated Elementary Matrices': every E_i the solver recorded, in the order applied.
+
+    Reuses each step's stored `e` and notation; nothing is recomputed.
+    """
+    steps = run['steps']
+    head = '<section class="elem-all" aria-labelledby="elem-all-title"><p class="sub-title" id="elem-all-title">Accumulated Elementary Matrices</p>'
+    if not steps:
+        return (head + '<p class="sol-note">No row operations were needed, so no elementary matrices were generated.</p>'
+                '</section>')
+    k = len(steps)
+    if run['invertible']:
+        intro = (f'All {k} elementary matrices used, in the order they were applied. They are listed '
+                 f'<var>E</var><sub>1</sub> to <var>E</var><sub>{k}</sub>, but they multiply from the right to the left: '
+                 f'<var>P</var><sub>{k}</sub> = {product_chain(k, 6)} = <var>A</var><sup>−1</sup>.')
+    else:
+        intro = (f'The {k} elementary {"matrix" if k == 1 else "matrices"} applied before the elimination stopped at '
+                 f'column {run["failure_column"]}, in the order they were applied. Their product is not an inverse, '
+                 'because <var>A</var> is singular.')
+    items = ''.join(
+        f'<li class="elem-item"><p class="elem-op"><span class="op-num">E{step["index"]}</span>'
+        f'<span class="sol-expr">{escape(step["description"])}</span>'
+        f'<span class="op-kind">{escape(step["explanation"])}</span></p>'
+        '<div class="elem-body">'
+        + labeled_matrix(f'<var>E</var><sub>{step["index"]}</sub>', step['e'], f'elem{step["index"]}', step['affected'])
+        + '<div class="elem-work">'
+        # How this E_i changes A_(i-1): the same per-entry arithmetic, then the
+        # row × column products of E_i A_(i-1) on request.
+        + row_calculations(step)
+        + f'<details class="entry-details"><summary>Show <var>E</var><sub>{step["index"]}</sub> × '
+          f'<var>A</var><sub>{step["index"] - 1}</sub> row by column</summary><div class="details-body">'
+        + product_calculations(step)
+        + '</div></details></div></div></li>' for step in steps)
+    return head + f'<p class="sol-note">{intro}</p><ol class="elem-list" data-count="{k}">{items}</ol></section>'
+
+
 def solution_to_html(a, run):
     """Server-rendered elimination log.
 
@@ -400,11 +436,12 @@ def solution_to_html(a, run):
             '<div class="details-body"><div class="work">'
             + labeled_matrix(f'<var>E</var><sub>{i}</sub>', step['e'], f'e{i}', affected)
             + labeled_matrix(f'<var>P</var><sub>{i}</sub> = {product_chain(i, 4)}', step['product'], f'product{i}', affected)
-            + '</div>' + product_calculations(step) + '<p class="sol-note">Multiplying <var>A</var><sub>' + str(i - 1) + '</sub> on the left by '
+            + '</div><p class="sol-note">Multiplying <var>A</var><sub>' + str(i - 1) + '</sub> on the left by '
             f'<var>E</var><sub>{i}</sub> performs this row operation. After the last step, '
             '<var>P</var> is the inverse.</p></div></details></div></details></li>')
     if run['steps']:
         parts.append('</ol>')
+    parts.append(elementary_matrices_html(run))
     if run['invertible']:
         k = len(run['steps'])
         chain = product_chain(k, 6)
@@ -425,6 +462,36 @@ def solution_to_html(a, run):
             + labeled_matrix('Reduced <var>A</var>', run['reduced'], 'reduced')
             + '</div></div>')
     return ''.join(parts)
+
+
+def multiplication_work(left, right):
+    """left × right computed entry by entry, with the arithmetic of each entry.
+
+    Returns (product, work). `product` is the exact matrix (same sum of products
+    as `matmul`); `work` lists, for every position (i, j):
+      terms     'row i of left × column j of right' with the numbers substituted
+      products  the products added together ('6 − 5')
+      value     the exact entry, expected (its value in I) and ok (value == expected)
+    """
+    product, work = [], []
+    for i, row in enumerate(left):
+        out = []
+        for j in range(len(right[0])):
+            pairs = [(row[k], right[k][j]) for k in range(len(right))]
+            products = [x * y for x, y in pairs]
+            value = sum(products, Fraction(0))
+            expected = Fraction(int(i == j))
+            work.append({
+                'row': i + 1, 'col': j + 1,
+                'terms': ' + '.join(f'{lead_text(x) if k == 0 else operand_text(x)} × {operand_text(y)}'
+                                    for k, (x, y) in enumerate(pairs)),
+                'products': plain_number(products[0]) + ''.join(
+                    f' − {plain_number(-p)}' if p < 0 else f' + {plain_number(p)}' for p in products[1:]),
+                'value': number_text(value), 'expected': number_text(expected), 'ok': value == expected,
+            })
+            out.append(value)
+        product.append(out)
+    return product, work
 
 
 def factored(matrix):
@@ -471,12 +538,17 @@ def calculate():
         if inverse:
             # Recomputed here (independently of the checks inside the solver) so the
             # page can display both products and their exact comparison with I.
-            right, left = matmul(a, inverse), matmul(inverse, a)
+            # The row-by-column record is built from the same products that are
+            # compared with I, so the displayed work always matches the verdict.
+            right, right_work = multiplication_work(a, inverse)
+            left, left_work = multiplication_work(inverse, a)
             verification = {
                 'right': [[number_text(v) for v in row] for row in right],
                 'left': [[number_text(v) for v in row] for row in left],
                 'right_ok': right == identity(len(a)),
                 'left_ok': left == identity(len(a)),
+                'right_work': right_work,
+                'left_work': left_work,
             }
         return jsonify({
             'verification': verification,

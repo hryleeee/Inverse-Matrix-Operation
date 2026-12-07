@@ -68,3 +68,29 @@ test('every example is square and valid', () => {
         assert.equal(ui.matrixIssues(ex.values, LIMITS).length, 0, ex.id);
     }
 });
+
+test('productWorkHTML shows every entry and only claims success when it is true', () => {
+    const ok = {
+        title: 'Verification 1', lhs: 'A × A⁻¹', leftLabel: 'A', rightLabel: 'A⁻¹', ok: true, open: true,
+        left: [['2', '1'], ['5', '3']], right: [['3', '-1'], ['-5', '2']], product: [['1', '0'], ['0', '1']],
+        work: [
+            { row: 1, col: 1, terms: '2 × 3 + 1 × (−5)', products: '6 − 5', value: '1', expected: '1', ok: true },
+            { row: 1, col: 2, terms: '2 × (−1) + 1 × 2', products: '−2 + 2', value: '0', expected: '0', ok: true },
+            { row: 2, col: 1, terms: '5 × 3 + 3 × (−5)', products: '15 − 15', value: '0', expected: '0', ok: true },
+            { row: 2, col: 2, terms: '5 × (−1) + 3 × 2', products: '−5 + 6', value: '1', expected: '1', ok: true },
+        ],
+    };
+    const html = ui.productWorkHTML(ok);
+    assert.equal((html.match(/Entry \(\d, \d\):/g) || []).length, 4);
+    assert.match(html, /2 × 3 \+ 1 × \(−5\)<\/span> = <span class="calc-expr">6 − 5<\/span> = <b class="calc-result">1<\/b>/);
+    assert.match(html, /All 2 diagonal entries are 1/);
+
+    const bad = JSON.parse(JSON.stringify(ok));
+    bad.ok = false;
+    bad.product[1][1] = '4';
+    Object.assign(bad.work[3], { products: '−5 + 9', value: '4', ok: false });
+    const badHtml = ui.productWorkHTML(bad);
+    assert.doesNotMatch(badHtml, /diagonal entries are 1/);
+    assert.match(badHtml, /\(2, 2\) is 4 but should be 1/);
+    assert.match(badHtml, /≠/);
+});
