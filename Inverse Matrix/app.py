@@ -21,8 +21,6 @@ from html import escape
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from walkthrough import build_walkthrough
-
 app = Flask(__name__)
 # A 10x10 matrix of 32-character strings is about 4 KB of JSON; 64 KB leaves
 # plenty of headroom while rejecting absurd payloads before they are parsed.
@@ -233,42 +231,32 @@ def invert_with_elementary_matrices(a):
             'explanation': row_operation_explanation(op, target, source, multiplier, column),
             'e': e, 'before': before, 'after': left, 'product': product,
             'affected': (target, source) if op == 'swap' else (target,),
-            # Raw parameters (0-based rows/column), for the detailed walkthrough.
-            'target': target, 'source': source, 'multiplier': multiplier, 'column': column,
+            # Raw parameters (0-based rows), used to write out each step's arithmetic.
+            'target': target, 'source': source, 'multiplier': multiplier,
         })
 
-    # One record per pivot column: what was searched, what was chosen and why.
-    pivots = []
     for pivot_col in range(n):
         # Exact arithmetic: any nonzero entry is a valid pivot.
         pivot_row = next((r for r in range(pivot_col, n) if left[r][pivot_col] != 0), None)
-        pivot_info = {'column': pivot_col, 'row': pivot_row, 'first_step': len(steps) + 1,
-                      'candidates': [(r, left[r][pivot_col]) for r in range(pivot_col, n)]}
-        pivots.append(pivot_info)
         if pivot_row is None:
             return {'invertible': False, 'inverse': None, 'determinant': Fraction(0),
-                    'steps': steps, 'reduced': left, 'failure_column': pivot_col + 1,
-                    'pivots': pivots}
+                    'steps': steps, 'reduced': left, 'failure_column': pivot_col + 1}
         if pivot_row != pivot_col:
             record('swap', pivot_col, source=pivot_row, column=pivot_col)
             determinant = -determinant
         pivot = left[pivot_col][pivot_col]
-        pivot_info['value'] = pivot
         determinant *= pivot
         if pivot != 1:
             record('scale', pivot_col, multiplier=1 / pivot, column=pivot_col)
-        pivot_info['others'] = [(r, left[r][pivot_col]) for r in range(n) if r != pivot_col]
         for row in range(n):
             if row != pivot_col and left[row][pivot_col] != 0:
                 record('add', row, source=pivot_col, multiplier=-left[row][pivot_col], column=pivot_col)
-        pivot_info['last_step'] = len(steps)
 
     verify(left == identity(n), 'Final reduction is not the identity matrix')
     verify(matmul(product, a) == identity(n), 'Left inverse check A^-1 A = I failed')
     verify(matmul(a, product) == identity(n), 'Right inverse check A A^-1 = I failed')
     return {'invertible': True, 'inverse': product, 'determinant': determinant,
-            'steps': steps, 'reduced': left, 'failure_column': None,
-            'pivots': pivots}
+            'steps': steps, 'reduced': left, 'failure_column': None}
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +290,85 @@ def product_chain(k, limit):
 OP_NAMES = {'swap': 'Swap rows', 'scale': 'Scale a row', 'add': 'Add a multiple of a row'}
 
 
+def operand_text(n):
+    """A number on the right of + − × ÷: negatives and fractions in parentheses."""
+    s = plain_number(n)
+    return f'({s})' if n < 0 or n.denominator != 1 else s
+
+
+def lead_text(n):
+    """A number on the left of × or ÷: fractions in parentheses ('(1/2) ÷ 2')."""
+    s = plain_number(n)
+    return f'({s})' if n.denominator != 1 else s
+
+
+def calc_item(expression, result):
+    return (f'<li><span class="calc-expr">{escape(expression)}</span> = '
+            f'<b class="calc-result">{escape(plain_number(result))}</b></li>')
+
+
+def row_calculations(step):
+    """The arithmetic done on each entry of the changed row(s), e.g. 'Row 1: 2 ÷ 2 = 1, …'."""
+    before, after, t = step['before'], step['after'], step['target']
+    op, m = step['op'], step['multiplier']
+    if op == 'swap':
+        s = step['source']
+        lines = [(f'Row {t + 1}', f'takes the old row {s + 1}: ',
+                  ', '.join(plain_number(v) for v in after[t])),
+                 (f'Row {s + 1}', f'takes the old row {t + 1}: ',
+                  ', '.join(plain_number(v) for v in after[s]))]
+        return ('<div class="calc"><p class="calc-title">What moved</p>'
+                + ''.join(f'<p class="calc-row"><span class="calc-label">{label}</span>{escape(text)}'
+                          f'<span class="calc-expr">[{escape(values)}]</span></p>' for label, text, values in lines)
+                + '</div>')
+    items = []
+    if op == 'scale':
+        divisor = 1 / m
+        for x, y in zip(before[t], after[t]):
+            if divisor.denominator == 1:  # "divide by 2" reads better than "multiply by 1/2"
+                items.append(calc_item(f'{lead_text(x)} ÷ {operand_text(divisor)}', y))
+            else:
+                items.append(calc_item(f'{lead_text(x)} × {operand_text(m)}', y))
+    else:
+        s, k = step['source'], abs(m)
+        sign = '+' if m > 0 else '−'
+        for x, src, y in zip(before[t], before[step['source']], after[t]):
+            term = operand_text(src) if k == 1 else f'{operand_text(k)} × {operand_text(src)}'
+            items.append(calc_item(f'{plain_number(x)} {sign} {term}', y))
+    if op == 'scale':
+        how = 'each entry ' + (f'÷ {operand_text(1 / m)}' if (1 / m).denominator == 1 else f'× {operand_text(m)}')
+    else:
+        how = (f'row {t + 1} entry {sign} ' + ('' if k == 1 else f'{plain_number(k)} × ')
+               + f'row {s + 1} entry, column by column')
+    title = f'Row {t + 1} calculations <span class="calc-how">({escape(how)})</span>'
+    return (f'<div class="calc"><p class="calc-title">{title}</p>'
+            f'<ul class="calc-list">{"".join(items)}</ul></div>')
+
+
+def product_calculations(step):
+    """Row × column arithmetic of E_i · A_(i-1) for the row(s) that change."""
+    e, before, i = step['e'], step['before'], step['index']
+    n = len(e)
+    lines = []
+    for r in sorted(set(step['affected'])):
+        for j in range(n):
+            products = [e[r][k] * before[k][j] for k in range(n)]
+            parts = ', '.join(f'{lead_text(e[r][k])} × {operand_text(before[k][j])} = {plain_number(p)}'
+                              for k, p in enumerate(products))
+            total = ' + '.join([plain_number(products[0])] + [operand_text(p) for p in products[1:]])
+            value = sum(products, Fraction(0))
+            lines.append(
+                f'<li><span class="calc-label">Row {r + 1} of <var>E</var><sub>{i}</sub> × column {j + 1} of '
+                f'<var>A</var><sub>{i - 1}</sub>:</span> <span class="calc-expr">{escape(parts)}</span> → '
+                f'<span class="calc-expr">{escape(total)}</span> = <b class="calc-result">{escape(plain_number(value))}</b></li>')
+    note = ('' if n == len(set(step['affected'])) else
+            '<p class="sol-note">The other rows of <var>E</var><sub>' + str(i) + '</sub> are rows of the identity matrix, '
+            'so they copy those rows of <var>A</var><sub>' + str(i - 1) + '</sub> unchanged.</p>')
+    return ('<div class="calc"><p class="calc-title">Row × column calculations for the changed '
+            + ('rows' if len(set(step['affected'])) > 1 else 'row') + '</p>'
+            f'<ul class="calc-lines">{"".join(lines)}</ul>{note}</div>')
+
+
 def solution_to_html(a, run):
     """Server-rendered elimination log.
 
@@ -327,12 +394,13 @@ def solution_to_html(a, run):
             + labeled_matrix(f'Before, <var>A</var><sub>{i - 1}</sub>', step['before'], f'before{i}', affected)
             + '<span class="equals" aria-label="becomes">→</span>'
             + labeled_matrix(f'After, <var>A</var><sub>{i}</sub>', step['after'], f'after{i}', affected)
-            + '</div><details class="entry-details"><summary>Show as matrix multiplication '
+            + '</div>' + row_calculations(step)
+            + '<details class="entry-details"><summary>Show as matrix multiplication '
             f'(<var>E</var><sub>{i}</sub> and running product <var>P</var><sub>{i}</sub>)</summary>'
             '<div class="details-body"><div class="work">'
             + labeled_matrix(f'<var>E</var><sub>{i}</sub>', step['e'], f'e{i}', affected)
             + labeled_matrix(f'<var>P</var><sub>{i}</sub> = {product_chain(i, 4)}', step['product'], f'product{i}', affected)
-            + '</div><p class="sol-note">Multiplying <var>A</var><sub>' + str(i - 1) + '</sub> on the left by '
+            + '</div>' + product_calculations(step) + '<p class="sol-note">Multiplying <var>A</var><sub>' + str(i - 1) + '</sub> on the left by '
             f'<var>E</var><sub>{i}</sub> performs this row operation. After the last step, '
             '<var>P</var> is the inverse.</p></div></details></div></details></li>')
     if run['steps']:
@@ -424,8 +492,6 @@ def calculate():
             'step_count': len(run['steps']),
             'failure_column': run['failure_column'],
             'solution_html': solution_to_html(a, run),
-            # Entry-by-entry explanation, built from the same run (see walkthrough.py).
-            'walkthrough': build_walkthrough(a, run),
         })
     except InputError as error:
         return jsonify({'success': False, 'error': error.to_dict()}), 400

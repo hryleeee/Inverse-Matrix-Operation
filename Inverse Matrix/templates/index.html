@@ -31,7 +31,6 @@
                     <li><a class="stage" href="#result" data-stage="result" data-needs-result aria-disabled="true"><span class="stage-no">3</span><span class="stage-name">Results</span></a></li>
                     <li><a class="stage" href="#verification" data-stage="verify" data-needs-result aria-disabled="true"><span class="stage-no">4</span><span class="stage-name">Verify</span></a></li>
                     <li><a class="stage" href="#steps" data-stage="steps" data-needs-result aria-disabled="true"><span class="stage-no">5</span><span class="stage-name">Steps</span></a></li>
-                    <li><a class="stage" href="#walkthrough" data-stage="explain" data-needs-result aria-disabled="true"><span class="stage-no">6</span><span class="stage-name">Explain</span></a></li>
                 </ol>
             </nav>
             <div class="masthead-tools">
@@ -171,25 +170,6 @@
             </div>
         </section>
 
-        <!-- Stage 6: full solution, every entry explained (static/walkthrough.js) -->
-        <section class="sheet result-sheet" id="walkthrough" aria-labelledby="walkthrough-title" hidden>
-            <header class="sheet-label">
-                <span class="sec-no">Step 6</span>
-                <h2 id="walkthrough-title">Full solution</h2>
-                <p class="sec-meta">Every number explained</p>
-            </header>
-            <div class="sheet-body">
-                <div class="steps-head">
-                    <p class="sol-lead">The complete Gauss-Jordan solution, written out like a worked example on the board. Every changed number shows where it came from, the arithmetic, and why. Open the sections in order, or click any number in an augmented matrix to see its history.</p>
-                    <div class="steps-tools">
-                        <button type="button" class="btn-tool" id="wt-expand-btn">Expand all</button>
-                        <button type="button" class="btn-tool" id="wt-collapse-btn">Collapse all</button>
-                    </div>
-                </div>
-                <div id="walkthrough-body" class="wt"></div>
-            </div>
-        </section>
-
         <!-- Reference -->
         <section class="sheet" id="method" aria-labelledby="method-title">
             <header class="sheet-label">
@@ -229,7 +209,6 @@
     </footer>
 
     <script>window.LIMITS = {{ limits | tojson }};</script>
-    <script src="{{ url_for('static', filename='walkthrough.js') }}"></script>
     <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>
